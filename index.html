@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Real-Time Chat App</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+* { box-sizing: border-box; font-family: "Segoe UI", sans-serif; }
+
+body {
+  margin: 0;
+  background: linear-gradient(120deg,#4facfe,#00f2fe);
+  height: 100vh;
+}
+
+/* LOGIN */
+#login {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  height:100vh;
+}
+
+.login-box {
+  background:white;
+  padding:30px;
+  border-radius:15px;
+  box-shadow:0 10px 25px rgba(0,0,0,0.2);
+  width:300px;
+  text-align:center;
+}
+
+.login-box input {
+  width:100%;
+  padding:10px;
+  margin:10px 0;
+  border-radius:8px;
+  border:1px solid #ccc;
+}
+
+.login-box button {
+  width:100%;
+  padding:10px;
+  border:none;
+  border-radius:8px;
+  background:#4facfe;
+  color:white;
+  font-size:16px;
+  cursor:pointer;
+}
+
+/* CHAT UI */
+#chatUI {
+  display:none;
+  height:100vh;
+}
+
+.container {
+  display:flex;
+  height:100%;
+}
+
+/* Sidebar */
+.sidebar {
+  width:250px;
+  background:#1e1e2f;
+  color:white;
+  padding:15px;
+  display:flex;
+  flex-direction:column;
+}
+
+.sidebar h3 { margin-top:0; }
+
+#users {
+  background:#2e2e42;
+  padding:10px;
+  border-radius:8px;
+  margin-bottom:10px;
+  font-size:14px;
+}
+
+/* Main Chat */
+.main {
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  background:#f4f6fb;
+}
+
+.header {
+  background:white;
+  padding:10px;
+  box-shadow:0 2px 5px rgba(0,0,0,0.1);
+}
+
+#chat {
+  flex:1;
+  padding:15px;
+  overflow-y:auto;
+}
+
+.msg {
+  background:white;
+  padding:8px 12px;
+  margin:6px 0;
+  border-radius:12px;
+  max-width:70%;
+  box-shadow:0 2px 5px rgba(0,0,0,0.1);
+}
+
+.msg.me {
+  background:#4facfe;
+  color:white;
+  margin-left:auto;
+}
+
+/* Input */
+.input-area {
+  background:white;
+  padding:10px;
+  display:flex;
+  gap:5px;
+}
+
+.input-area input, .input-area select {
+  padding:8px;
+  border-radius:8px;
+  border:1px solid #ccc;
+}
+
+.input-area button {
+  border:none;
+  border-radius:8px;
+  background:#4facfe;
+  color:white;
+  padding:8px 12px;
+  cursor:pointer;
+}
+
+/* Video */
+.video-area {
+  padding:10px;
+  background:#fff;
+  display:flex;
+  gap:10px;
+  justify-content:center;
+}
+
+video {
+  width:150px;
+  border-radius:10px;
+  border:2px solid #4facfe;
+}
+
+/* Profile */
+.profile {
+  background:#2e2e42;
+  padding:10px;
+  border-radius:8px;
+  margin-top:auto;
+}
+
+.profile img {
+  width:50px;
+  border-radius:50%;
+}
+
+#typing {
+  font-size:13px;
+  color:green;
+  padding-left:10px;
+}
+
+/* Mobile */
+@media(max-width:768px){
+  .sidebar { width:180px; }
+  video { width:100px; }
+}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login">
+  <div class="login-box">
+    <h2>Chat Login</h2>
+    <input id="username" placeholder="Enter username">
+    <button onclick="login()">Login</button>
+  </div>
+</div>
+
+<!-- CHAT UI -->
+<div id="chatUI">
+  <div class="container">
+
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <h3>Users</h3>
+      <div id="users">Online: </div>
+
+      <div class="profile">
+        <h4>Profile</h4>
+        <img id="avatar">
+        <div id="bio"></div>
+        <input type="file" id="avatarFile">
+        <input id="bioInput" placeholder="My bio">
+        <button onclick="saveProfile()">Save</button>
+      </div>
+    </div>
+
+    <!-- Main -->
+    <div class="main">
+      <div class="header">
+        <b>Real-Time Chat</b>
+        <div id="typing"></div>
+      </div>
+
+      <div id="chat"></div>
+
+      <div class="input-area">
+        <select id="chatType">
+          <option value="public">Public</option>
+          <option value="private">Private</option>
+          <option value="group">Group</option>
+        </select>
+        <input id="to" placeholder="User/Group">
+        <input id="msg" placeholder="Type message">
+        <button onclick="sendMessage()">Send</button>
+      </div>
+
+      <div class="input-area">
+        <input type="file" id="fileInput">
+        <button onclick="uploadFile()">📎</button>
+        <button onclick="startRecording()">🎤</button>
+        <button onclick="stopRecording()">⏹</button>
+        <input id="callUser" placeholder="Call user">
+        <button onclick="startCall()">📞</button>
+        <button onclick="endCall()">❌</button>
+      </div>
+
+      <div class="video-area">
+        <video id="localVideo" autoplay muted></video>
+        <video id="remoteVideo" autoplay></video>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+let ws, username;
+let recorder, audioChunks=[];
+let pc, localStream;
+
+function login(){
+  username = document.getElementById("username").value;
+
+  ws = new WebSocket(`ws://localhost:8000/ws/${username}`);
+
+  ws.onopen = () => {
+    document.getElementById("login").style.display = "none";
+    document.getElementById("chatUI").style.display = "block";
+  };
+
+  ws.onmessage = e => {
+    let data = JSON.parse(e.data);
+
+    if(data.status){
+      document.getElementById("users").innerText =
+        "Online: " + data.status.join(", ");
+    }
+
+    if(data.type === "typing"){
+      document.getElementById("typing").innerText =
+        data.user + " is typing...";
+      setTimeout(()=> {
+        document.getElementById("typing").innerText = "";
+      },1500);
+    }
+
+    if(data.from){
+      let div = document.createElement("div");
+      div.className = "msg" + (data.from === username ? " me" : "");
+      div.innerHTML = `<b>${data.from}:</b> ${data.msg || ""}`;
+      document.getElementById("chat").appendChild(div);
+      document.getElementById("chat").scrollTop =
+        document.getElementById("chat").scrollHeight;
+    }
+
+    if(data.type==="call-offer"){ acceptCall(data); }
+    if(data.type==="call-answer"){ pc.setRemoteDescription(data.answer); }
+    if(data.type==="ice-candidate"){ pc.addIceCandidate(data.candidate); }
+  };
+
+  document.getElementById("msg").oninput = () => {
+    ws.send(JSON.stringify({type:"typing"}));
+  };
+}
+
+function sendMessage(){
+  ws.send(JSON.stringify({
+    type: document.getElementById("chatType").value,
+    to: document.getElementById("to").value,
+    message: document.getElementById("msg").value
+  }));
+  document.getElementById("msg").value = "";
+}
+
+async function uploadFile(){
+  let f = document.getElementById("fileInput").files[0];
+  let form = new FormData();
+  form.append("file", f);
+  let r = await fetch("/upload",{method:"POST",body:form});
+  let d = await r.json();
+  ws.send(JSON.stringify({type:"file",file:d.file}));
+}
+
+async function startRecording(){
+  let stream = await navigator.mediaDevices.getUserMedia({audio:true});
+  recorder = new MediaRecorder(stream);
+  recorder.start();
+  recorder.ondataavailable = e => audioChunks.push(e.data);
+}
+
+async function stopRecording(){
+  recorder.stop();
+  recorder.onstop = async()=>{
+    let blob = new Blob(audioChunks,{type:"audio/webm"});
+    let form = new FormData();
+    form.append("file",blob,"voice.webm");
+    let r = await fetch("/upload_voice",{method:"POST",body:form});
+    let d = await r.json();
+    ws.send(JSON.stringify({type:"voice",voice_url:d.voice_url}));
+  };
+}
+
+async function startCall(){
+  let user = document.getElementById("callUser").value;
+  localStream = await navigator.mediaDevices.getUserMedia({video:true,audio:true});
+  document.getElementById("localVideo").srcObject = localStream;
+
+  pc = new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  pc.ontrack = e => document.getElementById("remoteVideo").srcObject = e.streams[0];
+  pc.onicecandidate = e=>{
+    if(e.candidate){
+      ws.send(JSON.stringify({type:"ice-candidate",to:user,candidate:e.candidate}));
+    }
+  };
+
+  let offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  ws.send(JSON.stringify({type:"call-offer",to:user,offer:offer}));
+}
+
+async function acceptCall(data){
+  localStream = await navigator.mediaDevices.getUserMedia({video:true,audio:true});
+  document.getElementById("localVideo").srcObject = localStream;
+
+  pc = new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  pc.ontrack = e => document.getElementById("remoteVideo").srcObject = e.streams[0];
+  pc.onicecandidate = e=>{
+    if(e.candidate){
+      ws.send(JSON.stringify({type:"ice-candidate",to:data.from,candidate:e.candidate}));
+    }
+  };
+
+  await pc.setRemoteDescription(data.offer);
+  let answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  ws.send(JSON.stringify({type:"call-answer",to:data.from,answer:answer}));
+}
+
+function endCall(){
+  pc.close();
+  localStream.getTracks().forEach(t=>t.stop());
+}
+
+function saveProfile(){
+  let f = document.getElementById("avatarFile").files[0];
+  let form = new FormData();
+  form.append("file",f);
+  form.append("bio",document.getElementById("bioInput").value);
+  fetch("/profile/"+username,{method:"POST",body:form});
+}
+</script>
+</body>
+</html>
